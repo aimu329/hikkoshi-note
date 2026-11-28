@@ -79,6 +79,18 @@
   .mini-bar > div { height: 100%; background: var(--accent); opacity: .7; }
   .empty { color: var(--sub); font-size: 14px; text-align: center; padding: 8px 0; }
 
+  /* 入金の記録 */
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .card-head h2 { margin: 0; }
+  .link-btn { border: none; background: none; color: var(--accent); font-weight: 700; font-size: 14px; padding: 4px 0; }
+  .dep { display: flex; align-items: center; gap: 10px; width: 100%; border: none; background: none; color: var(--text); text-align: left; padding: 10px 0; border-top: 1px solid var(--line); }
+  .dep:first-child { border-top: none; }
+  .dep:disabled { color: var(--text); opacity: 1; cursor: default; }
+  .dep .d-date { font-size: 13px; color: var(--sub); width: 74px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .dep .d-date.missing { color: var(--warn); }
+  .dep .d-memo { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dep .d-amt { font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
   /* 一覧 */
   .list-head { display: flex; justify-content: space-between; align-items: baseline; margin: 20px 4px 8px; }
   .list-head h2 { font-size: 16px; margin: 0; }
@@ -107,6 +119,10 @@
   .field label { display: block; font-size: 13px; color: var(--sub); margin-bottom: 4px; }
   .field input, .field select, .field textarea { width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 12px; }
   .field textarea { min-height: 70px; resize: vertical; }
+  /* iPhoneの日付欄がはみ出す・高くなる・中央寄せになるのを、ほかの欄にそろえる */
+  .field input, .field select { height: 48px; }
+  .field input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; line-height: normal; text-align: left; }
+  .field input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
   .field-row { display: flex; gap: 8px; }
   .field-row .field { flex: 1; min-width: 0; }
   .pass-input { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 14px; text-align: center; margin-bottom: 12px; }
@@ -161,9 +177,17 @@
       <div id="remainLabel" class="label">残り</div>
       <div id="remain" class="big">¥0</div>
       <div id="bar" class="bar"><div id="barFill" style="width:0"></div></div>
-      <div class="row"><span>預かり金</span><span id="budget"></span></div>
+      <div class="row"><span>預かり金（入金の合計）</span><span id="budget"></span></div>
       <div class="row"><span>使った合計</span><span id="spent"></span></div>
       <div id="overBox" class="over-box" hidden>預かり金を超えて、こっちが <strong id="over"></strong> 持ち出し中</div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>入金の記録</h2>
+        <button id="addDeposit" class="link-btn">＋ 入金を追加</button>
+      </div>
+      <div id="deposits"></div>
     </section>
 
     <section class="card">
@@ -244,15 +268,33 @@
   </div>
 </div>
 
+<!-- 入金の追加・編集シート -->
+<div id="depositSheet" class="sheet" hidden>
+  <div class="sheet-body">
+    <h3 id="depositTitle">入金を追加</h3>
+    <form id="depForm" autocomplete="off">
+      <div class="field-row">
+        <div class="field"><label>入金した日</label><input type="date" name="date"></div>
+        <div class="field"><label>金額（円）</label><input name="amount" inputmode="numeric" placeholder="50000" required></div>
+      </div>
+      <div class="field"><label>メモ</label><input name="memo" placeholder="エアコン代の補填 など"></div>
+      <div class="btns">
+        <button type="button" id="depCancel" class="btn sub">やめる</button>
+        <button type="submit" class="btn">保存</button>
+      </div>
+      <div class="btns" id="depDelWrap"><button type="button" id="depDelete" class="btn danger">この入金を削除</button></div>
+    </form>
+  </div>
+</div>
+
 <!-- 設定シート -->
 <div id="settingsSheet" class="sheet" hidden>
   <div class="sheet-body">
     <h3>設定</h3>
-    <div id="budgetField" class="field">
-      <label>預かり金（円）</label>
-      <input id="budgetInput" inputmode="numeric">
+    <div class="help" style="margin-top:0">
+      預かり金は「入金の記録」の合計で自動計算するよ。<br>
+      お金をもらったら、メイン画面の「＋ 入金を追加」から記録してね。
     </div>
-    <button id="budgetSave" class="btn">預かり金を保存</button>
     <div class="help">
       <b>ホーム画面に追加すると、アプリみたいに使えるよ</b><br>
       iPhone：Safariの下の「共有」ボタン →「ホーム画面に追加」<br>
@@ -297,19 +339,26 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 function mockApi(fn, pass, arg) {
   const KEY = 'mock-hikkoshi';
   window.__mock = window.__mock || {};
-  const load = () => JSON.parse(lsGet(KEY) || window.__mock[KEY] || '{"budget":420000,"records":[]}');
+  const load = () => JSON.parse(lsGet(KEY) || window.__mock[KEY] || '{"deposits":[{"id":"d1","date":"","amount":420000,"memo":"最初の預かり金"}],"records":[]}');
   const save = d => { window.__mock[KEY] = JSON.stringify(d); lsSet(KEY, window.__mock[KEY]); };
   const localStorage = { getItem: k => lsGet(k) || window.__mock[k], setItem: (k, v) => { window.__mock[k] = v; lsSet(k, v); } };
   const role = pass === '1111' ? 'edit' : pass === '0000' ? 'view' : null;
   return new Promise((resolve, reject) => setTimeout(() => {
     if (!role) return reject(new Error('合言葉がちがいます'));
     const d = load();
-    const data = () => ({ role, budget: d.budget, records: d.records });
+    const data = () => ({ role, budget: d.deposits.reduce((s, x) => s + x.amount, 0), deposits: d.deposits, records: d.records });
     const needEdit = () => { if (role !== 'edit') throw new Error('見るだけモードでは変更できません'); };
     try {
       if (fn === 'login') return resolve({ role });
       if (fn === 'getData') return resolve(data());
-      if (fn === 'setBudget') { needEdit(); d.budget = Number(arg); save(d); return resolve(data()); }
+      if (fn === 'saveDeposit') {
+        needEdit();
+        const dep = { id: arg.id, date: arg.date, amount: Number(arg.amount), memo: arg.memo };
+        const i = d.deposits.findIndex(x => x.id === dep.id);
+        if (i >= 0) d.deposits[i] = dep; else { dep.id = 'd' + Date.now(); d.deposits.push(dep); }
+        save(d); return resolve(data());
+      }
+      if (fn === 'deleteDeposit') { needEdit(); d.deposits = d.deposits.filter(x => x.id !== arg); save(d); return resolve(data()); }
       if (fn === 'saveRecord') {
         needEdit();
         const rec = Object.assign({}, arg);
@@ -354,9 +403,9 @@ function closeSheet(id) { $(id).hidden = true; document.body.style.overflow = ''
 document.querySelectorAll('.sheet').forEach(s => s.addEventListener('click', e => { if (e.target === s) closeSheet(s.id); }));
 
 // ---------------- 状態 ----------------
-const state = { pass: '', role: '', budget: 0, records: [], editing: null, imageData: null, current: null };
+const state = { pass: '', role: '', budget: 0, deposits: [], records: [], editing: null, imageData: null, current: null, depEditing: null };
 
-function applyData(d) { state.role = d.role; state.budget = d.budget; state.records = d.records || []; render(); }
+function applyData(d) { state.role = d.role; state.budget = d.budget; state.deposits = d.deposits || []; state.records = d.records || []; render(); }
 
 // ---------------- ログイン ----------------
 async function doLogin(pass) {
@@ -398,6 +447,7 @@ function render() {
   $('barFill').style.width = pct + '%';
   $('bar').className = 'bar' + (over ? ' over' : pct >= 80 ? ' warn' : '');
 
+  renderDeposits();
   renderBreakdown('cats', 'category');
   renderBreakdown('payers', 'payer');
   renderList();
@@ -591,22 +641,65 @@ $('form').onsubmit = async e => {
   finally { hideLoading(); }
 };
 
-// ---------------- 設定 ----------------
-$('settingsBtn').onclick = () => {
-  $('budgetInput').value = state.budget;
+// ---------------- 入金の記録 ----------------
+function fmtDepDate(s) {
+  const [y, m, d] = (s || '').split('-');
+  return d ? `${y}/${Number(m)}/${Number(d)}` : '';
+}
+
+function renderDeposits() {
   const isEdit = state.role === 'edit';
-  $('budgetInput').disabled = !isEdit;
-  $('budgetSave').hidden = !isEdit;
-  openSheet('settingsSheet');
-};
-$('budgetSave').onclick = async () => {
-  const n = parseAmount($('budgetInput').value);
-  if (!isFinite(n) || n < 0) { alert('金額を数字で入れてね'); return; }
+  $('addDeposit').hidden = !isEdit;
+  // 日付の新しい順。日付が空のものは一番下
+  const deps = state.deposits.slice().sort((a, b) => {
+    if (!a.date !== !b.date) return a.date ? -1 : 1;
+    return (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+  if (!deps.length) { $('deposits').innerHTML = '<div class="empty">まだ入金の記録がないよ</div>'; return; }
+  $('deposits').innerHTML = deps.map(x => `
+    <button class="dep" data-id="${esc(x.id)}" ${isEdit ? '' : 'disabled'}>
+      <span class="d-date ${x.date ? '' : 'missing'}">${x.date ? fmtDepDate(x.date) : '日付なし'}</span>
+      <span class="d-memo">${esc(x.memo || '')}</span>
+      <span class="d-amt">${x.amount < 0 ? '' : '+'}${yen(x.amount)}</span>
+    </button>`).join('');
+  if (isEdit) $('deposits').querySelectorAll('.dep').forEach(b => b.onclick = () => openDeposit(state.deposits.find(x => x.id === b.dataset.id)));
+}
+
+function openDeposit(dep) {
+  state.depEditing = dep || null;
+  const f = $('depForm');
+  f.reset();
+  $('depositTitle').textContent = dep ? '入金を編集' : '入金を追加';
+  f.date.value = dep ? dep.date : today();
+  f.amount.value = dep ? dep.amount : '';
+  f.memo.value = dep ? dep.memo : '';
+  $('depDelWrap').hidden = !dep;
+  openSheet('depositSheet');
+}
+$('addDeposit').onclick = () => openDeposit(null);
+$('depCancel').onclick = () => closeSheet('depositSheet');
+$('depForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const amount = parseAmount(f.amount.value);
+  if (!isFinite(amount)) { alert('金額を数字で入れてね'); return; }
+  const dep = { id: state.depEditing ? state.depEditing.id : '', date: f.date.value, amount, memo: f.memo.value.trim() };
   showLoading('保存中…');
-  try { applyData(await api('setBudget', state.pass, n)); closeSheet('settingsSheet'); toast('預かり金を更新したよ'); }
-  catch (e) { alert(e.message); }
+  try { applyData(await api('saveDeposit', state.pass, dep)); closeSheet('depositSheet'); toast('入金を記録したよ'); }
+  catch (err) { alert('保存できなかったよ：' + err.message); }
   finally { hideLoading(); }
 };
+$('depDelete').onclick = async () => {
+  const dep = state.depEditing;
+  if (!dep || !confirm(`この入金（${yen(dep.amount)}）を削除する？`)) return;
+  showLoading('削除中…');
+  try { applyData(await api('deleteDeposit', state.pass, dep.id)); closeSheet('depositSheet'); toast('削除したよ'); }
+  catch (err) { alert(err.message); }
+  finally { hideLoading(); }
+};
+
+// ---------------- 設定 ----------------
+$('settingsBtn').onclick = () => openSheet('settingsSheet');
 $('settingsClose').onclick = () => closeSheet('settingsSheet');
 $('logoutBtn').onclick = () => {
   lsDel('hikkoshi-pass'); state.pass = '';
